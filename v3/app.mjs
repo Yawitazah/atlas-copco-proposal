@@ -18,17 +18,53 @@ export function boot(mountDeck){
  const motion=()=>{document.body.classList.toggle('motion-paused',paused);$('#motion-toggle').textContent=paused?'Enable effects':'Pause effects';$('#motion-toggle').setAttribute('aria-pressed',String(paused));signals?.setPaused(effectsPaused());machine?.setPaused(effectsPaused());disconnected?.setPaused(effectsPaused())};motion();$('#motion-toggle').onclick=()=>{paused=!paused;motion()};
  function toast(s){clearTimeout(timer);$('#toast').textContent=s;$('#toast').classList.add('show');timer=setTimeout(()=>$('#toast').classList.remove('show'),4200)}
  function sceneTop(el){
-  const isMachine=el.dataset.experience==='machine',anchor=isMachine?el:el.querySelector('.section-head')||el,header=$('.topbar');
+  const isMachine=el.dataset.experience==='machine',anchor=isMachine?el:el.querySelector('.scene-back-top, .section-head')||el,header=$('.topbar');
   return alignedScrollTop({scrollTop:main.scrollTop,anchorTop:anchor.getBoundingClientRect().top,containerTop:main.getBoundingClientRect().top,headerHeight:header?.getBoundingClientRect().height||0,gap:isMachine?0:(matchMedia('(max-width:760px)').matches?16:24)});
  }
- function go(i,{focus=false,instant=false}={}){const el=sections[i];if(!el)return;main.scrollTo({top:i===0?0:sceneTop(el),behavior:instant||paused?'auto':'smooth'});$('#chapters').hidden=true;$('#menu-toggle').setAttribute('aria-expanded','false');if(focus){const heading=el.querySelector('h1,h2');if(heading){heading.tabIndex=-1;setTimeout(()=>heading.focus({preventScroll:true}),instant||paused?0:520)}}}
+ function go(i,{focus=false,instant=false}={}){const el=sections[i];if(!el)return;el.scrollTop=0;main.scrollTo({top:i===0?0:sceneTop(el),behavior:instant||paused?'auto':'smooth'});$('#chapters').hidden=true;$('#menu-toggle').setAttribute('aria-expanded','false');if(focus){const heading=el.querySelector('h1,h2');if(heading){heading.tabIndex=-1;setTimeout(()=>heading.focus({preventScroll:true}),instant||paused?0:520)}}}
  mountDeck(root,{onScene(i){root.dataset.activeScene=i;document.body.dataset.scene=i;if(i!==lastTrackedScene){lastTrackedScene=i;tracker.onScene(sections[i]?.dataset.experience||('scene-'+i))}}});
  function mountScenePagers(){
   const sections=[...main.querySelectorAll('[data-idx]')],fallback=['Inside the machine','See the disconnected journey','Follow the connected journey','Take the Goal Pulse Check','Keep ownership visible','Model the impact','The road ahead'];
   const names=sections.map((section,i)=>section.getAttribute('aria-label')||fallback[i]||'Section '+(i+1));
-  sections.forEach((section,i)=>{const nav=document.createElement('nav');nav.className='scene-pager';nav.setAttribute('aria-label','Section navigation');const count=document.createElement('span');count.className='scene-pager-count';count.textContent='SECTION '+String(i+1).padStart(2,'0')+' / '+String(sections.length).padStart(2,'0');nav.append(count);const actions=document.createElement('div');if(i>0){const back=document.createElement('button');back.type='button';back.dataset.go=String(i-1);back.innerHTML='<span aria-hidden="true">←</span> Back to '+names[i-1];actions.append(back)}if(i<sections.length-1){const next=document.createElement('button');next.type='button';next.className='scene-pager-next';next.dataset.go=String(i+1);next.innerHTML='Continue to '+names[i+1]+' <span aria-hidden="true">→</span>';actions.append(next)}else{const overview=document.createElement('button');overview.type='button';overview.className='scene-pager-next';overview.setAttribute('data-overview-open','');overview.innerHTML='Return to strategy overview <span aria-hidden="true">↗</span>';actions.append(overview)}nav.append(actions);section.append(nav)});
+  sections.forEach((section,i)=>{const nav=document.createElement('nav');nav.className='scene-pager';nav.setAttribute('aria-label','Section navigation');const count=document.createElement('span');count.className='scene-pager-count';count.textContent='SECTION '+String(i+1).padStart(2,'0')+' / '+String(sections.length).padStart(2,'0');nav.append(count);const actions=document.createElement('div');if(i>0){const back=document.createElement('button');back.type='button';back.dataset.go=String(i-1);back.innerHTML='<span aria-hidden="true">←</span> Back to '+names[i-1];actions.append(back);
+   const shortcut=back.cloneNode(false);
+   shortcut.className='scene-back-top';
+   shortcut.textContent='← Back';
+   shortcut.setAttribute('aria-label','Back to '+names[i-1]);
+   section.querySelector('.section-head').before(shortcut);
+  }if(i<sections.length-1){const next=document.createElement('button');next.type='button';next.className='scene-pager-next';next.dataset.go=String(i+1);next.innerHTML='Continue to '+names[i+1]+' <span aria-hidden="true">→</span>';actions.append(next)}else{const overview=document.createElement('button');overview.type='button';overview.className='scene-pager-next';overview.setAttribute('data-overview-open','');overview.innerHTML='Return to strategy overview <span aria-hidden="true">↗</span>';actions.append(overview)}nav.append(actions);section.append(nav)});
  }
  mountScenePagers();
+ // A gesture that starts inside the content only scrolls that content.
+ sections.forEach((section,i)=>{
+  if(!i)return;
+  let start=null,last=-Infinity,wheelEnd=-Infinity;
+  const atTop=()=>matchMedia('(max-width:760px)').matches && section.scrollTop<=1 &&
+   Math.abs(section.getBoundingClientRect().top-main.getBoundingClientRect().top)<4;
+  function previous(){
+   const now=performance.now();
+   if(now-last<1800){last=-Infinity;go(i-1)}
+   else last=now;
+  }
+  section.addEventListener('scroll',()=>{if(section.scrollTop>1)last=-Infinity},{passive:true});
+  section.addEventListener('touchstart',e=>{
+   start=e.touches.length===1 && atTop()?e.touches[0]:null;
+  },{passive:true});
+  section.addEventListener('touchmove',e=>{if(e.touches.length!==1)start=null},{passive:true});
+  section.addEventListener('touchend',e=>{
+   if(!start)return;
+   const end=e.changedTouches[0],dy=end.clientY-start.clientY,dx=end.clientX-start.clientX;
+   start=null;
+   if(atTop() && dy>48 && dy>Math.abs(dx)*1.5)previous();
+   else last=-Infinity;
+  },{passive:true});
+  section.addEventListener('wheel',e=>{
+   const now=performance.now(),newGesture=now-wheelEnd>200;
+   wheelEnd=now;
+   if(e.deltaY>0)last=-Infinity;
+   if(newGesture && !e.ctrlKey && atTop() && e.deltaY<0 && -e.deltaY>Math.abs(e.deltaX))previous();
+  },{passive:true});
+ });
  function mountAccountabilityPath(){
   const story=$('.accountability-story');
   if(!story)return;
@@ -39,7 +75,7 @@ export function boot(mountDeck){
   observer.observe(story);
  }
  mountAccountabilityPath();
- document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b&&!b.hasAttribute('data-act')){e.preventDefault();go(Number(b.dataset.go),{focus:Boolean(b.closest('.scene-pager'))})}});
+ document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b&&!b.hasAttribute('data-act')){e.preventDefault();go(Number(b.dataset.go),{focus:Boolean(b.closest('.scene-pager, .scene-back-top'))})}});
  $('#menu-toggle').onclick=()=>{const el=$('#chapters');el.hidden=!el.hidden;$('#menu-toggle').setAttribute('aria-expanded',String(!el.hidden))};
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#chapters').hidden=true;$('#menu-toggle').setAttribute('aria-expanded','false')}});
  const control=mountControl(toast);mountGame({toast,paused:effectsPaused,handoff:control.handoff,request:control.request,recordInfo:control.recordInfo,openRecord:control.openRecord,onClear:control.clear,go});mountProspectConversion({toast});mountStrategyVideoSlots();
